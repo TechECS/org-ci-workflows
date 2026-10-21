@@ -2,6 +2,10 @@ name: Git History Governance - AI Conventional Commits
 
 on:
   workflow_call:
+    secrets:
+      GEMINI_API_KEY:
+        description: API key de Gemini para el agente de normalización
+        required: true
 
 permissions:
   contents: write
@@ -39,7 +43,6 @@ jobs:
 
       - name: Execute AI Commit Normalization Agent
         env:
-          # Aquí se lee directamente el secret de la organización heredado
+          # Secret declarado en workflow_call; lo pasa el repo llamador
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python temp-central-repo/.github/scripts/conventional_agent.py
-        
