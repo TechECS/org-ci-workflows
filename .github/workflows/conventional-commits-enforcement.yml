@@ -38,9 +38,8 @@ jobs:
 
       - name: Configure Git Author Identity
         run: |
-          git config --global user.name "AI Governance Bot"
-          git config --global user.email "ai-bot@organization.internal"
-
+          git config --global user.name "TechDev CI: Git History Governance Bot"
+          git config --global user.email "ci.dev@techecs.net"
       - name: Execute AI Commit Normalization Agent
         env:
           # Secret declarado en workflow_call; lo pasa el repo llamador
