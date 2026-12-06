@@ -2,6 +2,17 @@ name: Git History Governance - AI Conventional Commits
 
 on:
   workflow_call:
+    inputs:
+      gemini-model:
+        description: Modelo de Gemini a usar por el agente
+        type: string
+        required: false
+        default: gemini-3.5-flash
+      central-ref:
+        description: Rama/tag/SHA de TechECS/org-ci-workflows del que tomar el script
+        type: string
+        required: false
+        default: main
     secrets:
       GEMINI_API_KEY:
         description: API key de Gemini para el agente de normalización
@@ -10,38 +21,57 @@ on:
 permissions:
   contents: write
 
+# Evita dos reescrituras simultáneas (y force-push cruzados) sobre la misma rama
+concurrency:
+  group: commit-governance-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   standardize-history:
     name: AI Commit Normalization
+    # Solo tiene sentido en pushes a ramas (no tags, PRs, etc.)
+    if: github.event_name == 'push' && github.ref_type == 'branch'
     runs-on: ubuntu-latest
+    # 2 esperas (5 + 10 min) + 3 llamadas + margen
+    timeout-minutes: 25
     steps:
       - name: Checkout Target Repository
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 2
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Checkout Central Workflows Repository
         uses: actions/checkout@v4
         with:
           repository: TechECS/org-ci-workflows
-          token: ${{ secrets.GITHUB_TOKEN }}
-          path: temp-central-repo
+          ref: ${{ inputs.central-ref }}
+          path: .ci-central-tmp
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      # actions/checkout solo admite rutas dentro del workspace: se saca del
+      # repo destino para que nunca quede ni se commitee en él.
+      - name: Move Central Scripts Out Of Workspace
+        run: |
+          mv .ci-central-tmp "$RUNNER_TEMP/ci-central"
+          test -z "$(git status --porcelain)"
 
       - name: Set up Python Runtime
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: '3.12'
 
       - name: Install Dependencies
-        run: pip install google-genai
+        run: pip install --disable-pip-version-check -r "$RUNNER_TEMP/ci-central/.github/scripts/requirements.txt"
 
       - name: Configure Git Author Identity
         run: |
-          git config --global user.name "TechDev CI: Git History Governance Bot"
-          git config --global user.email "ci.dev@techecs.net"
+          git config user.name "TechDev CI: Git History Governance Bot"
+          git config user.email "ci.dev@techecs.net"
+
       - name: Execute AI Commit Normalization Agent
         env:
-          # Secret declarado en workflow_call; lo pasa el repo llamador
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: python temp-central-repo/.github/scripts/conventional_agent.py
+          GEMINI_MODEL: ${{ inputs.gemini-model }}
+        run: python "$RUNNER_TEMP/ci-central/.github/scripts/conventional_agent.py"
